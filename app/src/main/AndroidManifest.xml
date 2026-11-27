@@ -3,14 +3,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- For file uploads (e.g. KYC document/photo upload) inside the WebView -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- For fingerprint/biometric unlock -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- For push notifications on Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".TrueDataApp"
+        android:enableOnBackInvokedCallback="false"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -58,6 +57,16 @@
             android:name=".LockActivity"
             android:exported="false"
             android:theme="@style/Theme.TrueData" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 
