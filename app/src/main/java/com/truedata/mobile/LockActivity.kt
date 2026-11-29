@@ -87,6 +87,9 @@ class LockActivity : AppCompatActivity() {
 
     private fun checkPin() {
         if (pinStore.verifyPin(enteredPin.toString())) {
+            // Customers who set up Quick Login before fingerprint purchases existed:
+            // the first correct PIN here switches fingerprint purchases on.
+            if (!pinStore.hasPayPin()) pinStore.rememberForPay(enteredPin.toString())
             unlockSuccess()
         } else {
             errorText.visibility = android.view.View.VISIBLE
