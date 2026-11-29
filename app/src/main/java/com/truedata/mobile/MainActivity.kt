@@ -446,4 +446,23 @@ class MainActivity : AppCompatActivity() {
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))
             android.app.AlertDialog.Builder(this)
-           
+                           .setTitle("Lock screen launch crashed")
+                .setMessage(sw.toString())
+                .setCancelable(false)
+                .setPositiveButton("Close") { _, _ -> finishAffinity() }
+                .show()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app resets the unlock state, so returning later
+        // requires the PIN/fingerprint again.
+        AppLockState.isUnlockedThisSession = false
+    }
+}
