@@ -168,7 +168,7 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
             textZoom = 100
-            userAgentString = userAgentString + " TrueDataApp/1.1"
+            userAgentString = userAgentString + " TrueDataApp/1.3"
             // smoother scrolling: draw the parts of the page just off-screen in advance
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) offscreenPreRaster = true
         }
@@ -180,7 +180,7 @@ class MainActivity : AppCompatActivity() {
         // Lets the website hand a just-confirmed PIN to the app for secure
         // local storage (as a salted hash - see PinStore). The site only
         // calls this when it detects it's running inside our app.
-        webView.addJavascriptInterface(WebAppInterface(this, pinStore), "Android")
+        webView.addJavascriptInterface(WebAppInterface(this, pinStore, webView), "Android")
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -311,11 +311,39 @@ class MainActivity : AppCompatActivity() {
                         pkg != null -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
                     }
                 }
+            } else if (openWhatsApp(url)) {
+                // opened in WhatsApp / WhatsApp Business
             } else {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             }
         } catch (_: Throwable) {
             android.widget.Toast.makeText(this, "No app found to open this link", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * wa.me / api.whatsapp.com / whatsapp: links (Support, Airtime to Cash, share cards)
+     * go straight into the WhatsApp app (or WhatsApp Business), with the message filled in.
+     * Returns false if it isn't a WhatsApp link or WhatsApp isn't installed.
+     */
+    private fun openWhatsApp(url: String): Boolean {
+        val u = Uri.parse(url)
+        val host = (u.host ?: "").lowercase()
+        val isWa = u.scheme == "whatsapp" || host == "wa.me" || host == "api.whatsapp.com" || host == "web.whatsapp.com"
+        if (!isWa) return false
+        if (u.scheme == "whatsapp") {
+            return try { startActivity(Intent(Intent.ACTION_VIEW, u)); true } catch (_: Throwable) { false }
+        }
+        val phone = if (host == "wa.me") (u.pathSegments.firstOrNull() ?: "") else (u.getQueryParameter("phone") ?: "")
+        val text = u.getQueryParameter("text")
+        val b = Uri.parse("whatsapp://send").buildUpon()
+        if (phone.isNotBlank()) b.appendQueryParameter("phone", phone.filter { it.isDigit() })
+        if (text != null) b.appendQueryParameter("text", text)
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, b.build()))
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false   // no WhatsApp installed -> caller opens the link in the browser
         }
     }
 
@@ -418,23 +446,4 @@ class MainActivity : AppCompatActivity() {
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))
             android.app.AlertDialog.Builder(this)
-                .setTitle("Lock screen launch crashed")
-                .setMessage(sw.toString())
-                .setCancelable(false)
-                .setPositiveButton("Close") { _, _ -> finishAffinity() }
-                .show()
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        CookieManager.getInstance().flush()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        // Leaving the app resets the unlock state, so returning later
-        // requires the PIN/fingerprint again.
-        AppLockState.isUnlockedThisSession = false
-    }
-}
+           
