@@ -17,6 +17,8 @@ import android.webkit.*
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
@@ -27,6 +29,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineLayout: LinearLayout
     private var lastGoodUrl: String? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+
+    // Fingerprint purchases: the prompt is created once in onCreate (Android's
+    // recommended way - creating it later can silently fail on some phones).
+    private var payPrompt: BiometricPrompt? = null
+    private var payCallback: String? = null
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val targetUrl by lazy {
@@ -124,6 +131,8 @@ class MainActivity : AppCompatActivity() {
             setupWebView()
             setupSwipeRefresh()
             setupOfflineRetry()
+            setupFingerprintPay()
+            applyNetworkState(offlineCache.isOnline())
 
             // Always attempt to load - if we're offline, the OfflineCache (wired
             // into shouldInterceptRequest above) will serve a saved copy of the
@@ -223,6 +232,8 @@ class MainActivity : AppCompatActivity() {
                 if (offlineLayout.visibility != View.VISIBLE && (url.startsWith("https://") || url.startsWith("http://"))) {
                     lastGoodUrl = url
                 }
+                // offline mode: keep a copy of this page (and the main pages) on the phone
+                try { offlineCache.onPageLoaded(url, view.settings.userAgentString) } catch (e: Throwable) { }
             }
 
             override fun onReceivedError(
@@ -286,9 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun URLUtilGuessFileName(url: String, contentDisposition: String?, mimeType: String?): String {
         return android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-    }
-
-    private fun setupSwipeRefresh() {
+    }     private fun setupSwipeRefresh() {
         // Pull-to-refresh is OFF: on pages with their own scrolling list (data
         // plans etc.) it fired while customers scrolled, reloading the page.
         swipeRefresh.isEnabled = false
@@ -360,8 +369,17 @@ class MainActivity : AppCompatActivity() {
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    runOnUiThread { webView.postDelayed({ applyNetworkState(offlineCache.isOnline()) }, 500) }
+                }
                 override fun onAvailable(network: Network) {
                     runOnUiThread {
+                        applyNetworkState(true)
+                        if (offlineCache.servedSaved && offlineLayout.visibility != View.VISIBLE) {
+                            // was showing a saved (offline) copy -> load the fresh page
+                            offlineCache.servedSaved = false
+                            webView.postDelayed({ webView.reload() }, 1200)
+                        }
                         if (offlineLayout.visibility == View.VISIBLE) {
                             webView.postDelayed({
                                 if (offlineLayout.visibility == View.VISIBLE) reloadAfterOffline()
@@ -373,6 +391,75 @@ class MainActivity : AppCompatActivity() {
             cm.registerDefaultNetworkCallback(cb)
             netCallback = cb
         } catch (_: Throwable) { }
+    }
+
+    /** Offline: use saved pictures/styles and tell the page it is offline. Online: normal. */
+    private fun applyNetworkState(online: Boolean) {
+        try {
+            webView.settings.cacheMode = if (online) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
+            webView.setNetworkAvailable(online)
+        } catch (e: Throwable) { }
+    }
+
+    /* ---------------- Fingerprint purchases ---------------- */
+
+    private fun setupFingerprintPay() {
+        payPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    val pin = pinStore.readPayPin()
+                    if (pin == null) {
+                        android.widget.Toast.makeText(this@MainActivity,
+                            "Please type your PIN this time", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    answerPay(pin)
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                        errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED) {
+                        android.widget.Toast.makeText(this@MainActivity, errString, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    answerPay(null)
+                }
+            })
+    }
+
+    /** Called by the website (through WebAppInterface) when the PIN sheet wants a fingerprint. */
+    fun startFingerprintPay(callback: String) {
+        runOnUiThread {
+            payCallback = callback
+            val host = try { Uri.parse(webView.url ?: "").host ?: "" } catch (e: Throwable) { "" }
+            if (!(host == "truedata.com.ng" || host.endsWith(".truedata.com.ng"))) { answerPay(null); return@runOnUiThread }
+            if (!pinStore.hasPayPin()) {
+                android.widget.Toast.makeText(this, "Unlock the app with your PIN once to turn on fingerprint", android.widget.Toast.LENGTH_LONG).show()
+                answerPay(null); return@runOnUiThread
+            }
+            val ok = BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            if (ok != BiometricManager.BIOMETRIC_SUCCESS) {
+                android.widget.Toast.makeText(this, "Fingerprint is not set up on this phone", android.widget.Toast.LENGTH_SHORT).show()
+                answerPay(null); return@runOnUiThread
+            }
+            try {
+                payPrompt?.cancelAuthentication()
+                val info = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Confirm purchase")
+                    .setSubtitle("Use your fingerprint to approve")
+                    .setNegativeButtonText("Use PIN")
+                    .build()
+                payPrompt?.authenticate(info) ?: answerPay(null)
+            } catch (e: Throwable) {
+                android.widget.Toast.makeText(this, "Fingerprint error: " + (e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
+                answerPay(null)
+            }
+        }
+    }
+
+    private fun answerPay(pin: String?) {
+        val cb = payCallback ?: return
+        payCallback = null
+        val arg = if (pin == null) "null" else org.json.JSONObject.quote(pin)
+        webView.evaluateJavascript("window.$cb && window.$cb($arg);", null)
     }
 
     private fun reloadAfterOffline() {
@@ -446,7 +533,7 @@ class MainActivity : AppCompatActivity() {
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))
             android.app.AlertDialog.Builder(this)
-                           .setTitle("Lock screen launch crashed")
+                .setTitle("Lock screen launch crashed")
                 .setMessage(sw.toString())
                 .setCancelable(false)
                 .setPositiveButton("Close") { _, _ -> finishAffinity() }
