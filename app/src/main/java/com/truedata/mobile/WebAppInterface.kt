@@ -5,10 +5,6 @@ import android.content.Context
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
-import org.json.JSONObject
 
 class WebAppInterface(
     private val context: Context,
@@ -107,40 +103,7 @@ class WebAppInterface(
 
     @JavascriptInterface
     fun fingerprintPay(callback: String) {
-        val activity = context as? FragmentActivity ?: return
-        val view = webView ?: return
-        if (!Regex("^[A-Za-z_$][A-Za-z0-9_$]{0,40}$").matches(callback)) return
-
-        activity.runOnUiThread {
-            fun answer(pin: String?) {
-                val arg = if (pin == null) "null" else JSONObject.quote(pin)
-                view.evaluateJavascript("window.$callback && window.$callback($arg);", null)
-            }
-            // Only ever hand the PIN to our own website.
-            val host = try { android.net.Uri.parse(view.url ?: "").host ?: "" } catch (_: Throwable) { "" }
-            if (!(host == "truedata.com.ng" || host.endsWith(".truedata.com.ng")) || !canUseFingerprintPay()) {
-                answer(null); return@runOnUiThread
-            }
-            try {
-                val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity),
-                    object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            answer(pinStore.readPayPin())
-                        }
-                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                            answer(null)
-                        }
-                    })
-                val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Confirm purchase")
-                    .setSubtitle("Use your fingerprint to approve")
-                    .setNegativeButtonText("Use PIN")
-                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                    .build()
-                prompt.authenticate(info)
-            } catch (_: Throwable) {
-                answer(null)
-            }
-        }
+        if (!Regex("^[A-Za-z_][A-Za-z0-9_]{0,40}$").matches(callback)) return
+        (context as? MainActivity)?.startFingerprintPay(callback)
     }
 }
