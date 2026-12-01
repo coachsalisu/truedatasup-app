@@ -58,6 +58,13 @@
             android:exported="false"
             android:theme="@style/Theme.TrueData" />
 
+        <!-- Fingerprint box for purchases (invisible screen, Dec 2026) -->
+        <activity
+            android:name=".FingerprintPayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.MaterialComponents.DayNight.Dialog" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
