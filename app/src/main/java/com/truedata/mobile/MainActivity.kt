@@ -18,7 +18,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
@@ -30,9 +29,7 @@ class MainActivity : AppCompatActivity() {
     private var lastGoodUrl: String? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
 
-    // Fingerprint purchases: the prompt is created once in onCreate (Android's
-    // recommended way - creating it later can silently fail on some phones).
-    private var payPrompt: BiometricPrompt? = null
+    // Fingerprint purchases: the page waiting for the fingerprint result.
     private var payCallback: String? = null
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -53,6 +50,7 @@ class MainActivity : AppCompatActivity() {
         private const val LOCK_REQUEST_CODE = 1003
         private const val FILE_CHOOSER_REQUEST_CODE = 1004
         private const val PERMISSIONS_REQUEST_CODE = 1005
+        private const val PAY_REQUEST_CODE = 1006
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -81,6 +79,18 @@ class MainActivity : AppCompatActivity() {
                             // Lock screen was somehow dismissed without success - stay
                             // locked, try again next time the app resumes.
                         }
+                    }
+                }
+                PAY_REQUEST_CODE -> {
+                    // Fingerprint check for a purchase finished
+                    if (resultCode == RESULT_OK) {
+                        val pin = pinStore.readPayPin()
+                        if (pin == null) {
+                            android.widget.Toast.makeText(this, "Please type your PIN this time", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        answerPay(pin)
+                    } else {
+                        answerPay(null)
                     }
                 }
                 FILE_CHOOSER_REQUEST_CODE -> {
@@ -131,7 +141,6 @@ class MainActivity : AppCompatActivity() {
             setupWebView()
             setupSwipeRefresh()
             setupOfflineRetry()
-            setupFingerprintPay()
             applyNetworkState(offlineCache.isOnline())
 
             // Always attempt to load - if we're offline, the OfflineCache (wired
@@ -403,34 +412,15 @@ class MainActivity : AppCompatActivity() {
 
     /* ---------------- Fingerprint purchases ---------------- */
 
-    private fun setupFingerprintPay() {
-        payPrompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val pin = pinStore.readPayPin()
-                    if (pin == null) {
-                        android.widget.Toast.makeText(this@MainActivity,
-                            "Please type your PIN this time", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    answerPay(pin)
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
-                        errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.ERROR_CANCELED) {
-                        android.widget.Toast.makeText(this@MainActivity, errString, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                    answerPay(null)
-                }
-            })
-    }
-
     /** Called by the website (through WebAppInterface) when the PIN sheet wants a fingerprint. */
     fun startFingerprintPay(callback: String) {
         runOnUiThread {
             payCallback = callback
             val host = try { Uri.parse(webView.url ?: "").host ?: "" } catch (e: Throwable) { "" }
-            if (!(host == "truedata.com.ng" || host.endsWith(".truedata.com.ng"))) { answerPay(null); return@runOnUiThread }
+            if (!(host == "truedata.com.ng" || host.endsWith(".truedata.com.ng"))) {
+                android.widget.Toast.makeText(this, "Fingerprint only works on TrueData pages", android.widget.Toast.LENGTH_SHORT).show()
+                answerPay(null); return@runOnUiThread
+            }
             if (!pinStore.hasPayPin()) {
                 android.widget.Toast.makeText(this, "Unlock the app with your PIN once to turn on fingerprint", android.widget.Toast.LENGTH_LONG).show()
                 answerPay(null); return@runOnUiThread
@@ -440,14 +430,11 @@ class MainActivity : AppCompatActivity() {
                 android.widget.Toast.makeText(this, "Fingerprint is not set up on this phone", android.widget.Toast.LENGTH_SHORT).show()
                 answerPay(null); return@runOnUiThread
             }
+            if (FingerprintPayActivity.active) return@runOnUiThread
             try {
-                payPrompt?.cancelAuthentication()
-                val info = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Confirm purchase")
-                    .setSubtitle("Use your fingerprint to approve")
-                    .setNegativeButtonText("Use PIN")
-                    .build()
-                payPrompt?.authenticate(info) ?: answerPay(null)
+                // same fingerprint screen style as the lock screen (works on every phone)
+                startActivityForResult(Intent(this, FingerprintPayActivity::class.java), PAY_REQUEST_CODE)
+                overridePendingTransition(0, 0)
             } catch (e: Throwable) {
                 android.widget.Toast.makeText(this, "Fingerprint error: " + (e.message ?: e.javaClass.simpleName), android.widget.Toast.LENGTH_LONG).show()
                 answerPay(null)
@@ -549,7 +536,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         // Leaving the app resets the unlock state, so returning later
-        // requires the PIN/fingerprint again.
-        AppLockState.isUnlockedThisSession = false
+        // requires the PIN/fingerprint again (but not for the purchase fingerprint box).
+        if (!FingerprintPayActivity.active) AppLockState.isUnlockedThisSession = false
     }
 }
