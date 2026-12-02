@@ -63,7 +63,7 @@
             android:name=".FingerprintPayActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.MaterialComponents.DayNight.Dialog" />
+            android:theme="@style/Theme.TrueData" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
