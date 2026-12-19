@@ -1,6 +1,87 @@
-    @JavascriptInterface
-    fun canPickContact(): Boolean = true
+package com.truedata.mobile
 
+import android.app.Activity
+import android.content.Context
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.biometric.BiometricManager
+
+class WebAppInterface(
+    private val context: Context,
+    private val pinStore: PinStore,
+    private val webView: WebView? = null
+) {
+
+    @JavascriptInterface
+    fun savePin(pin: String) {
+        if (pin.length != 4 || !pin.all { it.isDigit() }) return
+        pinStore.savePin(pin)
+    }
+
+    @JavascriptInterface
+    fun isPinSaved(): Boolean = pinStore.isPinSet()
+
+    @JavascriptInterface
+    fun clearSavedPin() {
+        pinStore.clear()
+    }
+
+    @JavascriptInterface
+    fun exitApp() {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread { activity.finishAffinity() }
+    }
+
+    @JavascriptInterface
+    fun minimizeApp() {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread { activity.moveTaskToBack(true) }
+    }
+
+    @JavascriptInterface
+    fun hasTools(): Boolean = true
+
+    @JavascriptInterface
+    fun printUrl(url: String) {
+        val activity = context as? Activity ?: return
+        val u = android.net.Uri.parse(url)
+        val host = u.host ?: ""
+        if (u.scheme != "https" || !(host == "truedata.com.ng" || host.endsWith(".truedata.com.ng"))) return
+        activity.runOnUiThread { AppTools.printUrl(activity, url, "TrueData cards") }
+    }
+
+    @JavascriptInterface
+    fun printHtml(html: String, name: String) {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread { AppTools.printHtml(activity, html, if (name.isBlank()) "TrueData" else name) }
+    }
+
+    @JavascriptInterface
+    fun saveImage(b64: String, fileName: String) {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread { AppTools.saveImage(activity, b64, fileName) }
+    }
+
+    @JavascriptInterface
+    fun shareImage(b64: String, fileName: String, text: String) {
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread { AppTools.shareImage(activity, b64, fileName, text) }
+    }
+
+    private fun biometricReady(): Boolean =
+        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+
+    @JavascriptInterface
+    fun canUseFingerprintPay(): Boolean = try {
+        pinStore.hasPayPin() && biometricReady()
+    } catch (_: Throwable) { false }
+
+    @JavascriptInterface
+    fun fingerprintPay(callback: String) {
+        if (!Regex("^[A-Za-z_][A-Za-z0-9_]{0,40}$").matches(callback)) return
+        (context as? MainActivity)?.startFingerprintPay(callback)
+    }
     @JavascriptInterface
     fun pickContact(callback: String) {
         if (!Regex("^[A-Za-z_][A-Za-z0-9_]{0,40}$").matches(callback)) return
