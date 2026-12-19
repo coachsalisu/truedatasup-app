@@ -16,6 +16,8 @@ class LockActivity : AppCompatActivity() {
     private lateinit var errorText: TextView
     private var enteredPin = StringBuilder()
 
+    private val payMode by lazy { intent.getBooleanExtra("pay", false) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -32,8 +34,9 @@ class LockActivity : AppCompatActivity() {
             setupNumberPad()
             setupFingerprintKey()
             setupSwitchAccount()
+            if (payMode) setupPayMode()
 
-            if (canUseBiometric()) {
+            if (canUseBiometric() && (!payMode || pinStore.hasPayPin())) {
                 showBiometricPrompt()
             }
         } catch (e: Throwable) {
@@ -87,8 +90,6 @@ class LockActivity : AppCompatActivity() {
 
     private fun checkPin() {
         if (pinStore.verifyPin(enteredPin.toString())) {
-            // Customers who set up Quick Login before fingerprint purchases existed:
-            // the first correct PIN here switches fingerprint purchases on.
             if (!pinStore.hasPayPin()) pinStore.rememberForPay(enteredPin.toString())
             unlockSuccess()
         } else {
@@ -101,6 +102,18 @@ class LockActivity : AppCompatActivity() {
     private fun unlockSuccess() {
         setResult(RESULT_OK)
         finish()
+    }
+
+    private fun setupPayMode() {
+        try {
+            val root = window.decorView
+            fun walk(v: android.view.View) {
+                if (v is TextView && v.text?.toString() == "Enter Passcode") v.text = "Confirm purchase"
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(root)
+            findViewById<TextView>(R.id.switchAccountText).visibility = android.view.View.GONE
+        } catch (_: Throwable) { }
     }
 
     private fun canUseBiometric(): Boolean {
@@ -122,13 +135,12 @@ class LockActivity : AppCompatActivity() {
                 unlockSuccess()
             }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                // User cancelled or too many attempts - just let them fall back to the number pad.
             }
         })
 
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock TrueDataSUP")
-            .setSubtitle("Use your fingerprint to continue")
+            .setTitle(if (payMode) "Confirm purchase" else "Unlock TrueDataSUP")
+            .setSubtitle(if (payMode) "Use your fingerprint to approve" else "Use your fingerprint to continue")
             .setNegativeButtonText("Use PIN instead")
             .build()
 
@@ -144,6 +156,6 @@ class LockActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        // Don't allow dismissing the lock screen with the back button.
+        if (payMode) { setResult(RESULT_CANCELED); finish() }
     }
 }
