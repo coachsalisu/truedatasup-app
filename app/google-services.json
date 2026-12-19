@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "735425821614",
+    "project_id": "truedatasup",
+    "storage_bucket": "truedatasup.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:735425821614:android:4ebc16d14270d571cfe63f",
+        "android_client_info": {
+          "package_name": "com.truedata.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB-GSg4OsL8EGWFANnl91Whw8Eu4u4Acl8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
