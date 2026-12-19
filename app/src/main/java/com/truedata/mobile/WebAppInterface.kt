@@ -138,4 +138,10 @@ class WebAppInterface(
             }
         }
     }
+    @JavascriptInterface
+    fun getPushToken(): String {
+        val t = TdPushService.savedToken(context)
+        if (t.isEmpty()) TdPushService.refreshToken(context)
+        return t
+    }
 }
